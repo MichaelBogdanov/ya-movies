@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Викторина по фильмам 🍿</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <img src="logo.png" alt="" class="logo">
+        <nav>
+            <a href="index.html" class="active">По описанию</a>
+            <a href="poster.html">По постеру</a>
+            <a href="emoji.html">По эмодзи</a>
+        </nav>
+    </header>
+    <main>
+        <section class="title">
+            <h1>Кино-викторина 🎬</h1>
+            <h2>Сыграйте и испытайте свои знания в сфере кино - угадайте фильм по его описанию 🍿</h1>
+        </section>
+        <section id="game">
+            <p id="description"></p>
+            <article id="answers"></article>
+        </section>
+    </main>
+</body>
+<script>
+// ========== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==========
+function shuffleArray(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    let j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+  return array;
+}
+
+// Перемешиваем и берём первые 4 уникальных элемента (используется для вариантов)
+function getRandomDistinctItems(arr, count, excludeId) {
+  const filtered = arr.filter(item => item.id !== excludeId);
+  const shuffled = shuffleArray([...filtered]);
+  return shuffled.slice(0, count);
+}
+
+// ========== КОНФИГУРАЦИЯ API ==========
+const options = {
+  method: 'GET',
+  headers: {
+    accept: 'application/json',
+    Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJlYTFhOTRjZTdlZDBkYWUwOWI5YzUzYTllYzQ0YjI0MSIsIm5iZiI6MTc3NjYyMzM0Ny44MzUsInN1YiI6IjY5ZTUxZWYzNzMzNzFlNzUxZjg0ZjI2MiIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.ZBpJnzhLOCDxZ4IY6RMEEGkO0cdwIebQloehtjKFiNc'
+  }
+};
+
+// ========== DOM ЭЛЕМЕНТЫ ==========
+const descriptionEl = document.getElementById('description');
+const answersContainer = document.getElementById('answers');
+let currentMoviesList = [];    // весь перемешанный список фильмов
+let currentIndex = 0;          // текущий индекс в списке
+let score = 0;                 // количество правильных ответов
+let totalAnswered = 0;         // сколько фильмов уже показали (для подсчёта счёта)
+
+// ========== ЗАГРУЗКА 5 СТРАНИЦ ИЗ API ==========
+async function fetchTopRatedMovies(pages = 5) {
+  const allMovies = [];
+  try {
+    for (let page = 1; page <= pages; page++) {
+      const url = `https://api.themoviedb.org/3/movie/top_rated?language=ru-RU&page=${page}`;
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (data.results && data.results.length) {
+        // сохраняем только нужные поля
+        const simplified = data.results.map(movie => ({
+          id: movie.id,
+          title: movie.title,
+          overview: movie.overview,
+          poster: movie.poster_path
+        }));
+        allMovies.push(...simplified);
+      }
+    }
+    // Перемешиваем весь массив
+    const shuffled = shuffleArray(allMovies);
+    return shuffled;
+  } catch (error) {
+    console.error('Ошибка загрузки фильмов:', error);
+    return [];
+  }
+}
+
+// ========== ИНИЦИАЛИЗАЦИЯ ИГРЫ (ПРОВЕРКА LOCALSTORAGE) ==========
+async function initGame() {
+  // Пытаемся загрузить данные из localStorage
+  const storedMovies = localStorage.getItem('quiz_movies');
+  const storedIndex = localStorage.getItem('quiz_currentIndex');
+  const storedScore = localStorage.getItem('quiz_score');
+  const storedTotal = localStorage.getItem('quiz_totalAnswered');
+
+  if (storedMovies) {
+    // Данные есть – загружаем игру
+    currentMoviesList = JSON.parse(storedMovies);
+    currentIndex = storedIndex ? parseInt(storedIndex) : 0;
+    score = storedScore ? parseInt(storedScore) : 0;
+    totalAnswered = storedTotal ? parseInt(storedTotal) : 0;
+    console.log('Игра загружена из localStorage. Фильмов:', currentMoviesList.length);
+    renderCurrentQuestion();
+  } else {
+    // Данных нет – загружаем 5 страниц, сохраняем в localStorage
+    descriptionEl.innerText = 'Загрузка фильмов... Подождите немного ⏳';
+    answersContainer.innerHTML = ''; // убираем кнопки на время загрузки
+
+    const movies = await fetchTopRatedMovies(5);
+    if (movies.length === 0) {
+      descriptionEl.innerText = 'Ошибка загрузки. Попробуйте обновить страницу.';
+      return;
+    }
+    currentMoviesList = movies;
+    currentIndex = 0;
+    score = 0;
+    totalAnswered = 0;
+
+    // Сохраняем в localStorage
+    localStorage.setItem('quiz_movies', JSON.stringify(currentMoviesList));
+    localStorage.setItem('quiz_currentIndex', '0');
+    localStorage.setItem('quiz_score', '0');
+    localStorage.setItem('quiz_totalAnswered', '0');
+
+    console.log('Загружено фильмов:', currentMoviesList.length);
+    renderCurrentQuestion();
+  }
+}
+
+// ========== ОТРИСОВКА ТЕКУЩЕГО ВОПРОСА ==========
+function renderCurrentQuestion() {
+  if (currentIndex >= currentMoviesList.length) {
+    // Игра окончена
+    descriptionEl.innerText = `🏆 Игра завершена! Ваш результат: ${score} из ${totalAnswered} правильных ответов. 🏆\nОбновите страницу, чтобы начать заново.`;
+    answersContainer.innerHTML = '';
+    // Очищаем localStorage, чтобы при обновлении начать новую игру
+    localStorage.removeItem('quiz_movies');
+    localStorage.removeItem('quiz_currentIndex');
+    localStorage.removeItem('quiz_score');
+    localStorage.removeItem('quiz_totalAnswered');
+    return;
+  }
+
+  const currentMovie = currentMoviesList[currentIndex];
+  descriptionEl.innerText = currentMovie.overview;
+
+  // Генерируем варианты ответов
+  const correctTitle = currentMovie.title;
+  // Берём 3 случайных других фильма (исключая текущий)
+  const otherMovies = getRandomDistinctItems(currentMoviesList, 3, currentMovie.id);
+  const otherTitles = otherMovies.map(m => m.title);
+  let variants = [correctTitle, ...otherTitles];
+  variants = shuffleArray(variants); // перемешиваем варианты
+
+  // Создаём кнопки вариантов
+  answersContainer.innerHTML = '';
+  variants.forEach(title => {
+    const btn = document.createElement('button');
+    btn.textContent = title;
+    btn.style.display = 'block';
+    btn.style.margin = '10px auto';
+    btn.style.padding = '1em';
+    btn.style.backgroundColor = 'rgb(148, 32, 30)';
+    btn.style.color = 'rgb(247, 204, 151)';
+    btn.style.border = '1px solid #ccc';
+    btn.style.borderRadius = '2em';
+    btn.style.cursor = 'pointer';
+    btn.style.fontSize = '18px';
+    btn.onclick = () => handleAnswer(title, correctTitle, btn);
+    answersContainer.appendChild(btn);
+  });
+}
+
+// ========== ОБРАБОТКА ОТВЕТА ==========
+function handleAnswer(selected, correct, buttonElement) {
+  // Блокируем все кнопки, чтобы нельзя было нажать дважды
+  const allButtons = answersContainer.querySelectorAll('button');
+  allButtons.forEach(btn => btn.disabled = true);
+
+  const isCorrect = (selected === correct);
+  if (isCorrect) {
+    score++;
+    buttonElement.style.backgroundColor = '#27c100'; // зелёный
+    // Показываем всплывающее уведомление (можно заменить на модальное окно)
+    // alert('✅ Правильно!');
+  } else {
+    buttonElement.style.backgroundColor = '#ff0000'; // красный
+    // Подсвечиваем правильный ответ зелёным
+    allButtons.forEach(btn => {
+      if (btn.textContent === correct) {
+        btn.style.backgroundColor = '#27c100';
+      }
+    });
+    // alert(`❌ Неправильно! Правильный ответ: "${correct}"`);
+  }
+
+  totalAnswered++;
+
+  // Сохраняем прогресс в localStorage
+  localStorage.setItem('quiz_score', score);
+  localStorage.setItem('quiz_totalAnswered', totalAnswered);
+
+  // Переход к следующему фильму через 1.5 секунды
+  setTimeout(() => {
+    currentIndex++;
+    localStorage.setItem('quiz_currentIndex', currentIndex);
+    renderCurrentQuestion();
+  }, 1500);
+}
+
+// ========== ЗАПУСК ==========
+initGame();
+</script>
+</html>
